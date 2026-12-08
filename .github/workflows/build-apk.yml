@@ -56,17 +56,22 @@ jobs:
           if [ -f /tmp/AndroidManifest_backup.xml ]; then cp /tmp/AndroidManifest_backup.xml android/app/src/main/AndroidManifest.xml; fi
           if [ -f /tmp/kotlin_backup/MainActivity.kt ]; then mkdir -p android/app/src/main/kotlin/com/storyto/storyto_video_ai && cp /tmp/kotlin_backup/MainActivity.kt android/app/src/main/kotlin/com/storyto/storyto_video_ai/MainActivity.kt; fi
 
-      - name: Ensure minSdkVersion 24 (required by ffmpeg_kit_flutter_new)
+      - name: Ensure Android SDK versions (compileSdk 35, minSdk 24)
         run: |
-          # Flutter 3.22+ uses flutter.minSdkVersion; force to 24 for ffmpeg_kit_flutter_new
-          if grep -q "minSdk" android/app/build.gradle; then
-            sed -i "s/minSdk.*/minSdk = 24/" android/app/build.gradle || true
+          # Force compileSdk 35 for plugin compatibility (e.g. share_plus) after flutter create
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/' android/app/build.gradle.kts || true
+            sed -i 's/compileSdk = [0-9][0-9]*/compileSdk = 35/' android/app/build.gradle.kts || true
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
+            sed -i 's/minSdk = [0-9][0-9]*/minSdk = 24/' android/app/build.gradle.kts || true
+          fi
+          if [ -f android/app/build.gradle ]; then
+            sed -i "s/compileSdkVersion.*/compileSdkVersion 35/" android/app/build.gradle || true
+            sed -i "s/compileSdk .*/compileSdk 35/" android/app/build.gradle || true
             sed -i "s/minSdkVersion.*/minSdkVersion 24/" android/app/build.gradle || true
+            sed -i "s/minSdk .*/minSdk 24/" android/app/build.gradle || true
           fi
-          if grep -q "minSdk" android/app/build.gradle.kts; then
-            sed -i "s/minSdk.*/minSdk = 24/" android/app/build.gradle.kts || true
-          fi
-          echo "=== build.gradle ==="
+          echo "=== build.gradle files ==="
           grep -n "minSdk\|targetSdk\|compileSdk\|namespace" android/app/build.gradle* || true
 
       - name: Install dependencies
@@ -74,6 +79,11 @@ jobs:
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Install Android SDK 35
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build debug APK
         run: flutter build apk --debug
