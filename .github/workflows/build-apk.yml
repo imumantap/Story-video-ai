@@ -1,0 +1,86 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Backup source files (protect from flutter create overwrite)
+        run: |
+          cp -r lib /tmp/lib_backup
+          cp pubspec.yaml /tmp/pubspec_backup.yaml
+          cp README.md /tmp/README_backup.md
+          cp analysis_options.yaml /tmp/analysis_options_backup.yaml
+          if [ -d test ]; then cp -r test /tmp/test_backup; fi
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest_backup.xml; fi
+          if [ -f android/app/src/main/kotlin/com/storyto/storyto_video_ai/MainActivity.kt ]; then mkdir -p /tmp/kotlin_backup && cp android/app/src/main/kotlin/com/storyto/storyto_video_ai/MainActivity.kt /tmp/kotlin_backup/MainActivity.kt; fi
+
+      - name: Generate Android platform files (flutter create)
+        run: |
+          flutter create . --platforms=android --project-name storyto_video_ai --org com.storyto --overwrite
+
+      - name: Restore project source
+        run: |
+          rm -rf lib
+          cp -r /tmp/lib_backup lib
+          cp /tmp/pubspec_backup.yaml pubspec.yaml
+          cp /tmp/README_backup.md README.md
+          cp /tmp/analysis_options_backup.yaml analysis_options.yaml
+          if [ -d /tmp/test_backup ]; then rm -rf test && cp -r /tmp/test_backup test; fi
+          if [ -f /tmp/AndroidManifest_backup.xml ]; then cp /tmp/AndroidManifest_backup.xml android/app/src/main/AndroidManifest.xml; fi
+          if [ -f /tmp/kotlin_backup/MainActivity.kt ]; then mkdir -p android/app/src/main/kotlin/com/storyto/storyto_video_ai && cp /tmp/kotlin_backup/MainActivity.kt android/app/src/main/kotlin/com/storyto/storyto_video_ai/MainActivity.kt; fi
+
+      - name: Ensure minSdkVersion 24 (required by ffmpeg_kit_flutter_new)
+        run: |
+          # Flutter 3.22+ uses flutter.minSdkVersion; force to 24 for ffmpeg_kit_flutter_new
+          if grep -q "minSdk" android/app/build.gradle; then
+            sed -i "s/minSdk.*/minSdk = 24/" android/app/build.gradle || true
+            sed -i "s/minSdkVersion.*/minSdkVersion 24/" android/app/build.gradle || true
+          fi
+          if grep -q "minSdk" android/app/build.gradle.kts; then
+            sed -i "s/minSdk.*/minSdk = 24/" android/app/build.gradle.kts || true
+          fi
+          echo "=== build.gradle ==="
+          grep -n "minSdk\|targetSdk\|compileSdk\|namespace" android/app/build.gradle* || true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: storytovideo-ai-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
